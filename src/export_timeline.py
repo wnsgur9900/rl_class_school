@@ -6,6 +6,8 @@
 언제 만들어지나: 실행 메뉴가 끝날 때마다 자동, GitHub에 올려 웹에 배포할 때마다 자동.
 명세만 고쳤을 때 내 PC 화면에 바로 보려면: uv run python src/export_timeline.py
 파이썬 기본 기능만 써서 웹 배포 서버에서도 라이브러리 설치 없이 돈다.
+날짜는 명세 6절과 실행 기록 파일에만 남기고 화면 데이터에는 넣지 않는다 (사용자 요청: 화면에 월·일 표시 없음).
+가장 마지막 날의 변경은 recent: true 로만 표시한다.
 """
 import csv
 import json
@@ -17,7 +19,7 @@ OUT = PUBLIC_DATA / "timeline.js"
 HISTORY = RESULTS / "run_history.csv"
 TAG_HEAD = 40                    # 분류할 때 볼 '바뀐 것'의 앞부분 글자 수  # 가정
 # '바뀐 것' 앞부분에 이 말이 있으면 그 분류 (위에서부터 확인)
-TAGS = [("정리·배포", ("폴더", "프로젝트 이름", "배포", "실행 파일")),
+TAGS = [("문서·정리", ("폴더", "프로젝트 이름", "배포", "실행 파일", "발표")),
         ("화면", ("화면",)),
         ("보상·학습", ("보상 v", "학습", "진단", "정책 해석", "다시 확인"))]
 DEFAULT_TAG = "설계·환경"
@@ -42,8 +44,11 @@ def changes() -> list[dict]:
         title = re.split(r" — | · ", re.sub(r"^\([^)]*\)\s*", "", what), maxsplit=1)[0]
         if title.count("(") > title.count(")"):      # 괄호 안에서 잘렸으면 괄호 앞까지만
             title = title[:title.rfind("(")].strip()
-        out.append({"date": date, "stage": stage.group(1) if stage else "", "title": re.sub(r"[`*]", "", title),
+        out.append({"day": date, "stage": stage.group(1) if stage else "", "title": re.sub(r"[`*]", "", title),
                     "tag": tag_of(what), "what": what, "why": why, "result": result})
+    last = out[-1]["day"] if out else ""
+    for c in out:
+        c["recent"] = c.pop("day") == last
     return out
 
 
@@ -56,7 +61,7 @@ def runs() -> tuple[list[dict], list[dict]]:
     steps, flow, log = {}, [], []
     for r in rows:
         kind, ver, text, memo = r["kind"], r["reward_version"], r["success_metric"], r["memo"]
-        log.append({"date": r["date"], "kind": KINDS.get(kind, kind), "version": ver, "result": text, "memo": memo})
+        log.append({"kind": KINDS.get(kind, kind), "version": ver, "result": text, "memo": memo})
         trained = re.match(r"([\d,]+)스텝", text)
         if kind == "train" and trained:
             steps[ver] = int(trained.group(1).replace(",", ""))
@@ -64,7 +69,7 @@ def runs() -> tuple[list[dict], list[dict]]:
         if kind not in ("eval", "seed_check") or not found:
             continue
         man = re.search(r"(\d+)만 스텝", memo)
-        item = {"date": r["date"][:10], "version": found.group(1), "kind": kind, "seed": int(found.group(2)) if found.group(2) else None,
+        item = {"version": found.group(1), "kind": kind, "seed": int(found.group(2)) if found.group(2) else None,
                 "profit": int(found.group(3).replace(",", "")), "opt_outs": float(found.group(4)), "ok": "지킴" in text,
                 "steps": steps.get(ver) or (int(man.group(1)) * 10_000 if man else None), "memo": memo}
         same = flow and all(flow[-1][k] == item[k] for k in ("version", "kind", "profit", "opt_outs"))
